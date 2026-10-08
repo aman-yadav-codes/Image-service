@@ -94,13 +94,14 @@ export async function uploadMedia(input: MediaUploadInput): Promise<MediaRespons
     originalSizeBytes: input.size,
     createdAt: now,
     updatedAt: now,
-    completedVariants: [],
-    variants: {},
+    completedVariants: kind === 'image' ? ['original'] : [],
+    variants: kind === 'image' ? { original: originalFilename } : {},
     profile,
     ...(slug ? { slug } : {}),
   };
 
-  // For excel: mark as completed immediately (no processing needed)
+  // The unchanged image source is available immediately as the third variant.
+  // For Excel, the original is the only variant and needs no worker.
   if (kind === 'excel') {
     metadata.variants['original'] = originalFilename;
     metadata.completedVariants = ['original'];
@@ -212,8 +213,8 @@ export async function replaceMediaFile(
     originalSizeBytes: input.size,
     createdAt:         existing.createdAt, // preserve original upload date
     updatedAt:         now,
-    completedVariants: [],
-    variants:          {},
+    completedVariants: newKind === 'image' ? ['original'] : [],
+    variants:          newKind === 'image' ? { original: originalFilename } : {},
     ...(newSlug ? { slug: newSlug } : {}),
   };
 
@@ -403,6 +404,10 @@ async function recoverMediaFromStorage(id: string): Promise<MediaMetadata | null
   const originalFilename = files.find((filename) => filename.startsWith('original.')) ?? files[0];
   const kind = inferKindFromFiles(files);
   const now = nowIso();
+
+  if (kind === 'image' && originalFilename.startsWith('original.')) {
+    variants.original = originalFilename;
+  }
 
   if (kind === 'image' && originalFilename && Object.keys(variants).length === 0) {
     variants.banner = originalFilename;

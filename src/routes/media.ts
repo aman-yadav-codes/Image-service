@@ -34,7 +34,7 @@ mediaRouter.get('/metrics', handleMetrics);
  * @route   POST /media/upload
  * @desc    Upload any file — image, video, PDF, or Excel.
  *          Auto-detects the file type by MIME and routes to the appropriate pipeline:
- *            - Image  → banner and thumbnail variants, or original-byte passthrough
+ *            - Image  → unchanged original plus same-dimension WebP banner and thumbnail
  *            - Video  → transcoded into 3 variants (hd/720p, medium/480p, low/360p) via FFmpeg
  *            - PDF    → compressed via Ghostscript (1 variant: compressed)
  *            - Excel  → stored as-is (no processing), immediately available
@@ -103,7 +103,7 @@ mediaRouter.put('/media/:id', requireAuth, mediaUpload.single('file'), handleMed
  * @route   GET /media/:id/:variant/:seoname
  * @desc    Stream a processed variant by media ID and variant name.
  *
- * Image variants: banner | thumbnail
+ * Image variants: original | banner | thumbnail
  * Video variants:  hd | medium | low
  * PDF variants:    compressed
  * Excel variants:  original

@@ -1,54 +1,74 @@
-import { execFile } from 'child_process';
-import { promises as fs } from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { promisify } from 'util';
+import sharp from 'sharp';
 import { config } from '../config/index.js';
 
-const execFileAsync = promisify(execFile);
-
-function targetKb(targetBytes: number): string {
-  return Math.max(1, Math.floor(targetBytes / 1024)).toString();
-}
-
-async function runCompressor(inputPath: string, outputPath: string, targetBytes: number): Promise<void> {
-  const args = [
-    config.image.compressorScript,
-    inputPath,
-    '--output',
-    outputPath,
-    '--target',
-    targetKb(targetBytes),
-    '--effort',
-    String(config.image.webpEffort),
-    '--engine',
-    config.image.compressorEngine,
-    '--max-pixels',
-    String(config.image.maxImagePixels),
-  ];
-
-  if (!config.image.allowResize) args.push('--no-resize');
-
-  await execFileAsync(config.image.pythonBinary, args, {
-    maxBuffer: 1024 * 1024 * 16,
-    timeout: config.image.compressorTimeoutMs,
-    env: {
-      ...process.env,
-      PYTHONUNBUFFERED: '1',
-    },
-  });
-}
+// BullMQ runs one image job per worker slot. Bound libvips threads and cache so
+// four workers can use the VPS cores without multiplying peak memory use.
+sharp.concurrency(config.image.sharpConcurrency);
+sharp.cache(false);
 
 export async function optimizeImage(inputBuffer: Buffer, targetBytes: number): Promise<Buffer> {
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'image-compress-'));
-  const inputPath = path.join(tempDir, 'source');
-  const outputPath = path.join(tempDir, 'image.webp');
-
-  try {
-    await fs.writeFile(inputPath, inputBuffer);
-    await runCompressor(inputPath, outputPath, targetBytes);
-    return await fs.readFile(outputPath);
-  } finally {
-    await fs.rm(tempDir, { recursive: true, force: true });
+  const options = { limitInputPixels: config.image.maxImagePixels, animated: false };
+  const metadata = await sharp(inputBuffer, options).metadata();
+  if (!metadata.width || !metadata.height) {
+    throw new Error('Image dimensions are unavailable');
   }
+
+  // A WebP already under the cap is the highest-fidelity version available.
+  if (metadata.format === 'webp' && inputBuffer.length <= targetBytes) {
+    return inputBuffer;
+  }
+
+  async function highestFittingQuality(blurSigma?: number): Promise<Buffer | null> {
+    let low = 1;
+    let high = 100;
+    let best: Buffer | null = null;
+    while (low <= high) {
+      const quality = Math.floor((low + high) / 2);
+      const pipeline = sharp(inputBuffer, options);
+      if (blurSigma !== undefined) pipeline.blur(blurSigma);
+      const candidate = await pipeline
+        .webp({
+          quality,
+          alphaQuality: quality,
+          effort: blurSigma === undefined ? config.image.webpEffort : 6,
+        })
+        .toBuffer();
+      if (candidate.length <= targetBytes) {
+        best = candidate;
+        low = quality + 1;
+      } else {
+        high = quality - 1;
+      }
+    }
+    return best;
+  }
+
+  let best = await highestFittingQuality();
+
+  // Flat logos can compress better in lossless mode than at very low quality.
+  if (!best) {
+    const lossless = await sharp(inputBuffer, options)
+      .webp({ lossless: true, effort: config.image.webpEffort })
+      .toBuffer();
+    if (lossless.length <= targetBytes) best = lossless;
+  }
+  // Highly detailed full-size photos can exceed the thumbnail cap even at
+  // quality 1. Smooth only as much detail as needed, without resizing pixels.
+  if (!best) {
+    for (const sigma of [0.8, 1, 1.5, 2, 2.5, 3, 4, 5, 6]) {
+      best = await highestFittingQuality(sigma);
+      if (best) break;
+    }
+  }
+  if (!best) {
+    throw new Error(
+      `Cannot fit ${metadata.width}x${metadata.height} image in ${targetBytes} bytes without resizing`,
+    );
+  }
+
+  const result = await sharp(best).metadata();
+  if (result.width !== metadata.width || result.height !== metadata.height) {
+    throw new Error('Image dimensions changed during WebP encoding');
+  }
+  return best;
 }

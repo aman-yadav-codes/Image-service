@@ -1,6 +1,6 @@
 # Media Processing Microservice
 
-Production-ready, horizontally scalable media processing API for images, videos, PDFs, and Excel files. Built with Node.js, TypeScript, a Python WebP compressor, FFmpeg, Ghostscript, BullMQ, Redis, and MinIO.
+Production-ready, horizontally scalable media processing API for images, videos, PDFs, and Excel files. Built with Node.js, TypeScript, Sharp, FFmpeg, Ghostscript, BullMQ, Redis, and MinIO.
 
 ## Architecture
 
@@ -10,7 +10,7 @@ POST /media/upload
         v
    Media Queue
         |
-        +-- Python WebP image compression
+        +-- Sharp WebP image compression
         +-- FFmpeg video variants
         +-- Ghostscript PDF compression
         +-- Excel pass-through
@@ -48,14 +48,14 @@ The service also accepts `Authorization: Bearer <session-token>` for tools such 
 
 ## Variants
 
-Each image upload produces `banner` and `thumbnail` variants. Banner targets 60-150 KiB and thumbnail targets 25-60 KiB. A source already within a variant's maximum is reused byte-for-byte for that variant; larger sources are converted by the Python compressor to the highest-quality WebP that fits the maximum. Pixel dimensions remain unchanged, and sources that cannot meet a maximum without resizing fail instead of silently changing dimensions. The original is retained so both variants can be generated safely.
+Each image upload exposes three variants: the unchanged `original`, a WebP `banner` capped at 70 KiB, and a WebP `thumbnail` capped at 20 KiB. Sharp searches for the highest WebP quality that fits each cap. Both processed variants retain the original pixel dimensions. For highly detailed photos that cannot meet the thumbnail cap through quality alone, Sharp progressively smooths the thumbnail without resizing. If a source still cannot fit, processing fails and the original remains available.
 Video uploads create `hd`, `medium`, and `low` MP4 variants.
 PDF uploads create a `compressed` PDF variant.
 Excel files are stored as `original` and marked complete immediately.
 
 ## Scaling
 
-Workers share one BullMQ queue, so banner and thumbnail jobs are distributed across four worker replicas. Per-variant passthrough avoids encoding entirely; larger images use the Python pyvips engine with one libvips thread per container and WebP effort `6`. Sharp is not used.
+Workers share one BullMQ queue, so banner and thumbnail jobs are distributed across four worker replicas. Sharp runs in the Node worker and uses bounded libvips threads and no pixel cache. The unchanged original is stored once at upload. A WebP source already under a cap is reused for that processed variant.
 
 ```bash
 docker compose up -d --build
@@ -76,7 +76,7 @@ npm run dev:api
 npm run dev:media-worker
 ```
 
-For media processing, the worker host must have Python with Pillow, `ffmpeg`, and `gs` (Ghostscript) installed. Docker is recommended because the media worker image includes these tools.
+For media processing, the worker host needs Sharp's native binary, `ffmpeg`, and `gs` (Ghostscript). Docker includes these dependencies. Python is no longer required.
 
 ## Safety Limits
 

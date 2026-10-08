@@ -69,7 +69,7 @@ export async function handleMediaVariant(req: Request, res: Response, next: Next
 
     const meta = await getMediaStatus(id);
 
-    if (meta.status === 'queued' || meta.status === 'processing') {
+    if (requestedVariant !== 'original' && (meta.status === 'queued' || meta.status === 'processing')) {
       throw AppError.notFound(
         `Media is not ready yet (status: ${meta.status}). ` +
         `Poll GET /media/${id} until status is "completed".`,

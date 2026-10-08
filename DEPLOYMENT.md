@@ -184,7 +184,9 @@ GET http://YOUR_SERVER_IP:4001/media/<id>
 
 | Variant | Output | Notes |
 |---|---|---|
-| `image` | Original or WebP | `banner` (60-150 KiB) and `thumbnail` (25-60 KiB); per-variant passthrough below the maximum, otherwise same-dimension Python compression |
+| `original` | Source file unchanged | Available immediately after upload |
+| `banner` | WebP, up to 70 KiB | Sharp retains source dimensions and chooses the highest fitting quality |
+| `thumbnail` | WebP, up to 20 KiB | Sharp retains source dimensions and chooses the highest fitting quality |
 
 ---
 
@@ -262,13 +264,11 @@ MEDIA_WORKER_REPLICAS=4 docker compose up -d media-worker  # scale workers
 | `MINIO_PUBLIC_ENDPOINT` | — | Browser-accessible MinIO URL |
 | `MEDIA_MAX_FILE_SIZE_BYTES` | `524288000` | Upload limit (500 MB) |
 | `MEDIA_WORKER_REPLICAS` | `4` | Worker containers for high-throughput bulk imports |
-| `MEDIA_WORKER_CONCURRENCY` | `1` | CPU-bound Python jobs per worker process |
-| `IMAGE_WEBP_EFFORT` | `6` | Maximum WebP compression effort to retain the best quality within the hard byte budget |
-| `IMAGE_BANNER_MIN_BYTES` / `IMAGE_BANNER_MAX_BYTES` | `61440` / `153600` | Banner target band |
-| `IMAGE_THUMBNAIL_MIN_BYTES` / `IMAGE_THUMBNAIL_MAX_BYTES` | `25600` / `61440` | Thumbnail target band |
-| `IMAGE_COMPRESSOR_ENGINE` | `pyvips` | High-throughput Python/libvips engine; the service does not use Sharp |
-| `IMAGE_COMPRESSOR_ALLOW_RESIZE` | `false` | Keep original dimensions; do not auto-downscale during compression |
-| `VIPS_CONCURRENCY` | `1` | libvips threads per worker; replicas provide process-level parallelism |
+| `MEDIA_WORKER_CONCURRENCY` | `1` | Image jobs per worker process |
+| `IMAGE_WEBP_EFFORT` | `4` | Sharp WebP encoder effort |
+| `IMAGE_SHARP_CONCURRENCY` | `1` | libvips threads per worker process |
+| `IMAGE_BANNER_MAX_BYTES` | `71680` | Hard banner cap (70 KiB) |
+| `IMAGE_THUMBNAIL_MAX_BYTES` | `20480` | Hard thumbnail cap (20 KiB) |
 | `JOB_MAX_RETRIES` | `3` | Max retry attempts |
 | `MEDIA_WORKER_CPU_LIMIT` | `0.75` | CPU limit per worker container |
 | `MEDIA_WORKER_MEMORY_LIMIT` | `1G` | Memory limit per worker container |

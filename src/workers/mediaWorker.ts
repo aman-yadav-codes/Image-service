@@ -19,7 +19,7 @@ async function run(command: string, args: string[]): Promise<void> {
   await execFileAsync(command, args, { maxBuffer: 1024 * 1024 * 16 });
 }
 
-// ─── Image processing via Python compressor (banner + thumbnail) ──────────────
+// ─── Image processing via Sharp (banner + thumbnail) ──────────────────────────
 
 async function processImage(
   inputBuffer: Buffer,
@@ -31,17 +31,10 @@ async function processImage(
   return { buffer: outputBuffer, filename: `${variant}.webp`, contentType: 'image/webp' };
 }
 
-function imageSizeBand(variant: ImageVariant): { minBytes: number; maxBytes: number } {
-  if (variant === 'thumbnail') {
-    return {
-      minBytes: config.image.thumbnailMinBytes,
-      maxBytes: config.image.thumbnailMaxBytes,
-    };
-  }
-  return {
-    minBytes: config.image.bannerMinBytes,
-    maxBytes: config.image.bannerMaxBytes,
-  };
+function imageMaxBytes(variant: ImageVariant): number {
+  return variant === 'thumbnail'
+    ? config.image.thumbnailMaxBytes
+    : config.image.bannerMaxBytes;
 }
 
 // ─── Video processing via FFmpeg (3 variants) ────────────────────────────────
@@ -117,7 +110,7 @@ const worker = new Worker<MediaJobData>('media-processing', async (job) => {
     return;
   }
 
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'media-'));
+  let tempDir: string | undefined;
 
   try {
     const buffer = await storage.readFile(mediaId, originalFilename);
@@ -125,31 +118,23 @@ const worker = new Worker<MediaJobData>('media-processing', async (job) => {
 
     if (kind === 'image') {
       const imageVariant = variant as ImageVariant;
-      const sizeBand = imageSizeBand(imageVariant);
-      if (buffer.length <= sizeBand.maxBytes) {
-        await markMediaVariantCompleted(mediaId, variant, originalFilename);
-        await job.updateProgress(100);
-        log.info(
-          { filename: originalFilename, sizeBytes: buffer.length, ...sizeBand },
-          'Image already within size limit; original stored without transformation',
-        );
-        return;
-      }
+      const maxBytes = imageMaxBytes(imageVariant);
 
       const { buffer: outBuf, filename, contentType } = await processImage(
         buffer,
         imageVariant,
-        sizeBand.maxBytes,
+        maxBytes,
       );
       await job.updateProgress(85);
       await storage.save(mediaId, filename, outBuf, contentType);
       await markMediaVariantCompleted(mediaId, variant, filename);
       await job.updateProgress(100);
-      log.info({ filename, sizeBytes: outBuf.length, ...sizeBand }, 'Image variant saved');
+      log.info({ filename, sizeBytes: outBuf.length, maxBytes }, 'Image variant saved');
       return;
     }
 
     // ── File-based processing (video, pdf) ──────────────────────────────────
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'media-'));
     const inputPath = path.join(tempDir, originalFilename);
     await fs.writeFile(inputPath, buffer);
     await job.updateProgress(35);
@@ -179,7 +164,7 @@ const worker = new Worker<MediaJobData>('media-processing', async (job) => {
     }
 
   } finally {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    if (tempDir) await fs.rm(tempDir, { recursive: true, force: true });
   }
 }, {
   connection: createRedisConnection(),
