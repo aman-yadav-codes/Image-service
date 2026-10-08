@@ -48,14 +48,14 @@ The service also accepts `Authorization: Bearer <session-token>` for tools such 
 
 ## Variants
 
-Each image upload exposes three variants: the unchanged `original`, a WebP `banner` capped at 70 KiB, and a WebP `thumbnail` capped at 20 KiB. Sharp searches for the highest WebP quality that fits each cap. Both processed variants retain the original pixel dimensions. For highly detailed photos that cannot meet the thumbnail cap through quality alone, Sharp progressively smooths the thumbnail without resizing. If a source still cannot fit, processing fails and the original remains available.
+Each image upload exposes three variants: the unchanged `original`, a WebP `banner` capped at 70 KiB, and a WebP `thumbnail` capped at 20 KiB. The thumbnail also targets at most 80% of its banner's bytes, so even a small banner produces a lighter thumbnail. Sharp searches for the highest fitting WebP quality. It keeps source dimensions whenever possible, progressively smooths highly detailed images when needed, and may reduce thumbnail dimensions only if the byte target cannot be met otherwise.
 Video uploads create `hd`, `medium`, and `low` MP4 variants.
 PDF uploads create a `compressed` PDF variant.
 Excel files are stored as `original` and marked complete immediately.
 
 ## Scaling
 
-Workers share one BullMQ queue, so banner and thumbnail jobs are distributed across four worker replicas. Sharp runs in the Node worker and uses bounded libvips threads and no pixel cache. The unchanged original is stored once at upload. A WebP source already under a cap is reused for that processed variant.
+Workers share one BullMQ queue. Each image job produces both banner and thumbnail in one worker slot, while four replicas process different images in parallel. Sharp uses bounded libvips threads and no pixel cache. The unchanged original is stored once at upload.
 
 ```bash
 docker compose up -d --build

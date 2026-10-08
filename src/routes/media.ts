@@ -34,7 +34,7 @@ mediaRouter.get('/metrics', handleMetrics);
  * @route   POST /media/upload
  * @desc    Upload any file — image, video, PDF, or Excel.
  *          Auto-detects the file type by MIME and routes to the appropriate pipeline:
- *            - Image  → unchanged original plus same-dimension WebP banner and thumbnail
+ *            - Image  → unchanged original, WebP banner, and a lighter WebP thumbnail
  *            - Video  → transcoded into 3 variants (hd/720p, medium/480p, low/360p) via FFmpeg
  *            - PDF    → compressed via Ghostscript (1 variant: compressed)
  *            - Excel  → stored as-is (no processing), immediately available

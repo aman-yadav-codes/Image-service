@@ -6,7 +6,11 @@ import { config } from '../config/index.js';
 sharp.concurrency(config.image.sharpConcurrency);
 sharp.cache(false);
 
-export async function optimizeImage(inputBuffer: Buffer, targetBytes: number): Promise<Buffer> {
+export async function optimizeImage(
+  inputBuffer: Buffer,
+  targetBytes: number,
+  allowResize = false,
+): Promise<Buffer> {
   const options = { limitInputPixels: config.image.maxImagePixels, animated: false };
   const metadata = await sharp(inputBuffer, options).metadata();
   if (!metadata.width || !metadata.height) {
@@ -18,13 +22,21 @@ export async function optimizeImage(inputBuffer: Buffer, targetBytes: number): P
     return inputBuffer;
   }
 
-  async function highestFittingQuality(blurSigma?: number): Promise<Buffer | null> {
+  async function highestFittingQuality(blurSigma?: number, scale = 1): Promise<Buffer | null> {
     let low = 1;
     let high = 100;
     let best: Buffer | null = null;
     while (low <= high) {
       const quality = Math.floor((low + high) / 2);
       const pipeline = sharp(inputBuffer, options);
+      if (scale < 1) {
+        pipeline.resize({
+          width: Math.max(1, Math.floor(metadata.width! * scale)),
+          height: Math.max(1, Math.floor(metadata.height! * scale)),
+          fit: 'inside',
+          withoutEnlargement: true,
+        });
+      }
       if (blurSigma !== undefined) pipeline.blur(blurSigma);
       const candidate = await pipeline
         .webp({
@@ -60,15 +72,26 @@ export async function optimizeImage(inputBuffer: Buffer, targetBytes: number): P
       if (best) break;
     }
   }
+  // A tiny byte budget can be impossible at the original pixel count. Only
+  // thumbnails opt into a dimension reduction after quality and smoothing fail.
+  if (!best && allowResize) {
+    for (const scale of [0.8, 0.6, 0.4, 0.2, 0.1]) {
+      best = await highestFittingQuality(undefined, scale);
+      if (best) break;
+    }
+  }
   if (!best) {
     throw new Error(
-      `Cannot fit ${metadata.width}x${metadata.height} image in ${targetBytes} bytes without resizing`,
+      `Cannot fit ${metadata.width}x${metadata.height} image in ${targetBytes} bytes`,
     );
   }
 
   const result = await sharp(best).metadata();
-  if (result.width !== metadata.width || result.height !== metadata.height) {
+  if (!allowResize && (result.width !== metadata.width || result.height !== metadata.height)) {
     throw new Error('Image dimensions changed during WebP encoding');
+  }
+  if (!result.width || !result.height || result.width > metadata.width || result.height > metadata.height) {
+    throw new Error('Invalid output dimensions during WebP encoding');
   }
   return best;
 }

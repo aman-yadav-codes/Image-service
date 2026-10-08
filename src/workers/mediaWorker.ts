@@ -11,7 +11,7 @@ import { storage } from '../storage/index.js';
 import { logger } from '../utils/logger.js';
 import { markMediaVariantCompleted, markMediaFailed } from '../services/mediaService.js';
 import { optimizeImage } from '../services/imageOptimizer.js';
-import type { ImageVariant, MediaJobData } from '../types/media.js';
+import type { MediaJobData } from '../types/media.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -21,20 +21,19 @@ async function run(command: string, args: string[]): Promise<void> {
 
 // ─── Image processing via Sharp (banner + thumbnail) ──────────────────────────
 
-async function processImage(
-  inputBuffer: Buffer,
-  variant: ImageVariant,
-  targetBytes: number,
-): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
-  const outputBuffer = await optimizeImage(inputBuffer, targetBytes);
-
-  return { buffer: outputBuffer, filename: `${variant}.webp`, contentType: 'image/webp' };
-}
-
-function imageMaxBytes(variant: ImageVariant): number {
-  return variant === 'thumbnail'
-    ? config.image.thumbnailMaxBytes
-    : config.image.bannerMaxBytes;
+async function processImage(inputBuffer: Buffer): Promise<{ banner: Buffer; thumbnail: Buffer }> {
+  const banner = await optimizeImage(inputBuffer, config.image.bannerMaxBytes);
+  // The thumbnail is a lighter asset even when the banner is already below
+  // 20 KiB. Encode from the original so quality loss does not stack.
+  const thumbnailLimit = Math.min(
+    config.image.thumbnailMaxBytes,
+    Math.floor(banner.length * 0.8),
+  );
+  const thumbnail = await optimizeImage(inputBuffer, thumbnailLimit, true);
+  if (thumbnail.length >= banner.length) {
+    throw new Error('Thumbnail is not smaller than its banner');
+  }
+  return { banner, thumbnail };
 }
 
 // ─── Video processing via FFmpeg (3 variants) ────────────────────────────────
@@ -117,19 +116,16 @@ const worker = new Worker<MediaJobData>('media-processing', async (job) => {
     await job.updateProgress(20);
 
     if (kind === 'image') {
-      const imageVariant = variant as ImageVariant;
-      const maxBytes = imageMaxBytes(imageVariant);
-
-      const { buffer: outBuf, filename, contentType } = await processImage(
-        buffer,
-        imageVariant,
-        maxBytes,
-      );
+      const { banner, thumbnail } = await processImage(buffer);
       await job.updateProgress(85);
-      await storage.save(mediaId, filename, outBuf, contentType);
-      await markMediaVariantCompleted(mediaId, variant, filename);
+      if (variant !== 'thumbnail') {
+        await storage.save(mediaId, 'banner.webp', banner, 'image/webp');
+        await markMediaVariantCompleted(mediaId, 'banner', 'banner.webp');
+      }
+      await storage.save(mediaId, 'thumbnail.webp', thumbnail, 'image/webp');
+      await markMediaVariantCompleted(mediaId, 'thumbnail', 'thumbnail.webp');
       await job.updateProgress(100);
-      log.info({ filename, sizeBytes: outBuf.length, maxBytes }, 'Image variant saved');
+      log.info({ bannerBytes: banner.length, thumbnailBytes: thumbnail.length }, 'Image variants saved');
       return;
     }
 

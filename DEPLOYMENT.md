@@ -186,7 +186,7 @@ GET http://YOUR_SERVER_IP:4001/media/<id>
 |---|---|---|
 | `original` | Source file unchanged | Available immediately after upload |
 | `banner` | WebP, up to 70 KiB | Sharp retains source dimensions and chooses the highest fitting quality |
-| `thumbnail` | WebP, up to 20 KiB | Sharp retains source dimensions and chooses the highest fitting quality |
+| `thumbnail` | WebP, up to 20 KiB and at most 80% of banner bytes | Sharp keeps source dimensions when possible; it may reduce dimensions if required by the byte target |
 
 ---
 
