@@ -83,24 +83,28 @@ export async function uploadMedia(input: MediaUploadInput): Promise<MediaRespons
   const originalFilename = `original${ext}`;
   const slug = input.name ? slugify(input.name) : undefined;
   const now = nowIso();
-  const profile = kind === 'image' ? (input.profile ?? 'standard') : 'standard';
+  const profile = kind === 'image'
+    ? (input.profile === 'display-only' ? 'display-only' : 'standard')
+    : kind === 'pdf' && input.profile === 'original-only' ? 'original-only' : 'standard';
+  const originalOnly = kind === 'pdf' && profile === 'original-only';
 
   const metadata: MediaMetadata = {
     id,
     kind,
-    status: 'queued',
+    status: originalOnly ? 'completed' : 'queued',
     originalFilename,
     originalMimeType: input.mimetype,
     originalSizeBytes: input.size,
     createdAt: now,
     updatedAt: now,
-    completedVariants: kind === 'image' ? ['original'] : [],
-    variants: kind === 'image' ? { original: originalFilename } : {},
+    completedVariants: kind === 'image' || originalOnly ? ['original'] : [],
+    variants: kind === 'image' || originalOnly ? { original: originalFilename } : {},
     profile,
     ...(slug ? { slug } : {}),
   };
 
   // The unchanged image source is available immediately as the third variant.
+  // Internal PDF migrations can explicitly retain only the unchanged original.
   // For Excel, the original is the only variant and needs no worker.
   if (kind === 'excel') {
     metadata.variants['original'] = originalFilename;
@@ -115,7 +119,7 @@ export async function uploadMedia(input: MediaUploadInput): Promise<MediaRespons
   await persistMediaMetadata(metadata);
 
   // Enqueue processing jobs (excel will enqueue an "original" job that's a no-op)
-  if (kind !== 'excel') {
+  if (kind !== 'excel' && !originalOnly) {
     await enqueueMediaJobs({ mediaId: id, kind, originalFilename, originalMimeType: input.mimetype, profile });
   }
 
@@ -405,7 +409,7 @@ async function recoverMediaFromStorage(id: string): Promise<MediaMetadata | null
   const kind = inferKindFromFiles(files);
   const now = nowIso();
 
-  if (kind === 'image' && originalFilename.startsWith('original.')) {
+  if ((kind === 'image' || kind === 'pdf') && originalFilename.startsWith('original.')) {
     variants.original = originalFilename;
   }
 
@@ -518,6 +522,8 @@ function toResponse(meta: MediaMetadata): MediaResponse {
 
   const url = meta.kind === 'image'
     ? variantUrls.banner ?? variantUrls.image ?? variantUrls.thumbnail
+    : meta.kind === 'pdf' && meta.profile === 'original-only'
+      ? variantUrls.original
     : meta.url;
   return { ...meta, ...(url ? { url } : {}), variants: variantUrls };
 }

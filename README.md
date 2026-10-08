@@ -49,6 +49,8 @@ The service also accepts `Authorization: Bearer <session-token>` for tools such 
 ## Variants
 
 Each image upload exposes three variants: the unchanged `original`, a WebP `banner` capped at 70 KiB, and a WebP `thumbnail` capped at 20 KiB. The thumbnail also targets at most 80% of its banner's bytes, so even a small banner produces a lighter thumbnail. Sharp searches for the highest fitting WebP quality. It keeps source dimensions whenever possible, progressively smooths highly detailed images when needed, and may reduce thumbnail dimensions only if the byte target cannot be met otherwise.
+
+Trusted internal migrations may send `profile=original-only` with a PDF upload. That PDF is stored byte-for-byte as its public `original` variant and is marked complete without a compression job. Normal PDF uploads retain the existing compressed workflow.
 Video uploads create `hd`, `medium`, and `low` MP4 variants.
 PDF uploads create a `compressed` PDF variant.
 Excel files are stored as `original` and marked complete immediately.

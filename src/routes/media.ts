@@ -41,6 +41,7 @@ mediaRouter.get('/metrics', handleMetrics);
  *
  * @body    multipart/form-data
  *   @field  file  (File, required) — the file to upload
+ *   @field  profile (string, internal only) — `original-only` stores PDFs unchanged without compression
  *
  * @returns 202 JSON with { id, kind, status, variants, ... }
  *          Poll GET /media/:id to check progress.

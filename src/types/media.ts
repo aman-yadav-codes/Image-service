@@ -1,5 +1,5 @@
 export type MediaKind = 'image' | 'video' | 'pdf' | 'excel';
-export type MediaProfile = 'standard' | 'display-only';
+export type MediaProfile = 'standard' | 'display-only' | 'original-only';
 
 // New images have two purpose-specific objects. `image` remains for legacy media.
 export type ImageVariant = 'banner' | 'thumbnail' | 'image';
