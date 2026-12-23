@@ -10,7 +10,7 @@ import { config } from '../config/index.js';
 import { storage } from '../storage/index.js';
 import { logger } from '../utils/logger.js';
 import { markMediaVariantCompleted, markMediaFailed } from '../services/mediaService.js';
-import { optimizeImage } from '../services/imageOptimizer.js';
+import { optimizeImageVariants } from '../services/imageOptimizer.js';
 import type { MediaJobData } from '../types/media.js';
 
 const execFileAsync = promisify(execFile);
@@ -22,18 +22,11 @@ async function run(command: string, args: string[]): Promise<void> {
 // ─── Image processing via Sharp (banner + thumbnail) ──────────────────────────
 
 async function processImage(inputBuffer: Buffer): Promise<{ banner: Buffer; thumbnail: Buffer }> {
-  const banner = await optimizeImage(inputBuffer, config.image.bannerMaxBytes);
-  // The thumbnail is a lighter asset even when the banner is already below
-  // 20 KiB. Encode from the original so quality loss does not stack.
-  const thumbnailLimit = Math.min(
+  return optimizeImageVariants(
+    inputBuffer,
+    config.image.bannerMaxBytes,
     config.image.thumbnailMaxBytes,
-    Math.floor(banner.length * 0.8),
   );
-  const thumbnail = await optimizeImage(inputBuffer, thumbnailLimit, true);
-  if (thumbnail.length >= banner.length) {
-    throw new Error('Thumbnail is not smaller than its banner');
-  }
-  return { banner, thumbnail };
 }
 
 // ─── Video processing via FFmpeg (3 variants) ────────────────────────────────

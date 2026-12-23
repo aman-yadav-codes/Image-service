@@ -18,3 +18,9 @@ temp.py
 storage/
 **/storage/
 !**/src/storage/
+
+# Local optimizer experiments and operational reports (not release source).
+/output/
+/test/
+/deploy/optimizer-20261223/
+__pycache__/

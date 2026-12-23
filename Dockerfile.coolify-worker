@@ -1,0 +1,22 @@
+# Build the checked source; preserve the deployed media API/storage compatibility.
+FROM node:22-alpine AS build
+WORKDIR /build
+COPY package.json package-lock.json tsconfig.json ./
+RUN npm ci --ignore-scripts
+COPY src ./src
+RUN npm run typecheck && npm run build
+
+FROM findmy-media-worker:cf057f4c7da1
+ARG RELEASE_SHA
+USER root
+COPY --from=build /build/dist/services/imageOptimizer.js /app/dist/services/imageOptimizer.js
+COPY --from=build /build/dist/services/imageOptimizer.js.map /app/dist/services/imageOptimizer.js.map
+COPY --from=build /build/dist/workers/mediaWorker.js /tmp/source-mediaWorker.js
+COPY deploy/worker/manifest.json deploy/worker/prepare-worker.cjs /tmp/findmy-worker-release/
+RUN node /tmp/findmy-worker-release/prepare-worker.cjs /app/dist/workers/mediaWorker.js /tmp/source-mediaWorker.js \
+    && rm -f /tmp/source-mediaWorker.js /app/dist/workers/mediaWorker.js.map \
+    && rm -rf /tmp/findmy-worker-release
+USER nodeuser
+LABEL org.opencontainers.image.source="https://github.com/aman-yadav-codes/Image-service" \
+      org.opencontainers.image.revision="${RELEASE_SHA}" \
+      za.co.findmy.release.owner="github-actions"

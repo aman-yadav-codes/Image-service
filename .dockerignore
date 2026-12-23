@@ -7,3 +7,8 @@ storage
 npm-debug.log*
 .DS_Store
 coverage
+.git
+output
+test
+deploy/optimizer-20261223
+**/__pycache__

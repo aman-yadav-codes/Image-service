@@ -1,0 +1,12 @@
+{
+  "baseSourceCommit": "7139828eed42cc2ad63d9c5bd1ebfe2f0c2a5cc2",
+  "baseImage": "findmy-media-worker:cf057f4c7da1",
+  "baseImageId": "sha256:cf057f4c7da1af2974b222cc205c4235c0ecd9b94c8a34ffccb808c5bf4ad493",
+  "baselineWorkerSha256": "d041de14bc4c7464a564ee8b71b9c297decfe7440bcd7567ea17e9b38e55a141",
+  "sourceWorkerSkeletonSha256": "5b7fd93a3384db820ebde6d1feb0c6850380af4a4c7e30e40ed894f42b384bc9",
+  "frozenBuildInputs": {
+    "package.json": "76bb4f8afd340d3d646af55131309c2b0382c22f79103db41ec3d452c23df7dc",
+    "package-lock.json": "6e9a5c9abcfa5d3cf096d1c82425a4f598d79fe09eb1278a19068bae38d140aa",
+    "tsconfig.json": "daa331008491a910d72b3f23ef0d27f11c95a89fcf89f2f005fcb74213226122"
+  }
+}

@@ -1,0 +1,57 @@
+name: Image worker
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node deploy/worker/check-scope.cjs
+      - run: npm run typecheck && npm run build
+      - run: node --test tests/optimizer.test.cjs
+      - run: python3 -m pip install PyYAML==6.0.2
+      - run: python3 -m unittest discover -s deploy/tests -p 'test_*.py'
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    concurrency:
+      group: findmy-shared-media-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy checked commit through Coolify
+        env:
+          MEDIA_DEPLOY_SSH_KEY: ${{ secrets.MEDIA_DEPLOY_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_RUN_ID: ${{ github.run_id }}
+        run: |
+          umask 077
+          key_file="$RUNNER_TEMP/media-deploy-key"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$MEDIA_DEPLOY_SSH_KEY" > "$key_file"
+          export MEDIA_DEPLOY_KEY_PATH="$key_file"
+          python3 deploy/worker/trigger.py
